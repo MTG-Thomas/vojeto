@@ -12,11 +12,17 @@ import sys
 
 def documents(raw):
     decoder = json.JSONDecoder()
-    while raw.strip():
-        raw = raw.lstrip()
-        value, end = decoder.raw_decode(raw)
+    pos = 0
+    while pos < len(raw):
+        if raw[pos].isspace():
+            pos += 1
+            continue
+        try:
+            value, pos = decoder.raw_decode(raw, pos)
+        except json.JSONDecodeError as error:
+            # Keep diagnostics relative to the failing document.
+            raise json.JSONDecodeError(error.msg, raw[pos:], error.pos - pos) from None
         yield value
-        raw = raw[end:]
 
 
 def main():

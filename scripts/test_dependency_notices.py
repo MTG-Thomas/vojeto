@@ -1,10 +1,40 @@
 """Synthetic license-inventory fixtures; none are redistribution grants."""
 import json
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 import tempfile
 import unittest
+
+
+SCRIPT = Path(__file__).with_name("dependency-notices.py")
+documents = runpy.run_path(str(SCRIPT))["documents"]
+
+
+class Documents(unittest.TestCase):
+    def test_empty_and_whitespace_only(self):
+        for raw in ("", " \r\n\t\u2003"):
+            with self.subTest(raw=raw):
+                self.assertEqual(list(documents(raw)), [])
+
+    def test_adjacent_and_multiline_packages_in_order(self):
+        packages = [{"ImportPath": "first"}, {"Module": {"Path": "second"}}, {}]
+        raw = ("\t" + json.dumps(packages[0]) + json.dumps(packages[1], indent=2)
+               + "\r\n\u2003" + json.dumps(packages[2]) + "\n")
+        self.assertEqual(list(documents(raw)), packages)
+
+    def test_malformed_and_truncated_tails_report_document_relative_errors(self):
+        for tail in ('{"Module": !}{}', '{\n  "Module": {'):
+            with self.subTest(tail=tail):
+                stream = documents("{}\n\t" + tail)
+                self.assertEqual(next(stream), {})
+                with self.assertRaises(json.JSONDecodeError) as expected:
+                    json.loads(tail)
+                with self.assertRaises(json.JSONDecodeError) as actual:
+                    next(stream)
+                self.assertEqual(actual.exception.doc, tail)
+                self.assertEqual(str(actual.exception), str(expected.exception))
 
 
 class DependencyNotices(unittest.TestCase):
@@ -14,7 +44,7 @@ class DependencyNotices(unittest.TestCase):
         (goroot / "LICENSE").write_text("synthetic Go license fixture")
         output = root / "bundle"
         result = subprocess.run(
-            [sys.executable, str(Path(__file__).with_name("dependency-notices.py")),
+            [sys.executable, str(SCRIPT),
              "--output", str(output), "--goroot", str(goroot)],
             input="\n".join(json.dumps(package) for package in packages),
             text=True, capture_output=True,
